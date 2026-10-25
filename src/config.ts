@@ -63,6 +63,15 @@ export const STT_MODEL = process.env.STT_MODEL || "telephony";
  */
 export const CUSTOMER_AUTH_SECRET = process.env.CUSTOMER_AUTH_SECRET ?? "";
 
+/**
+ * Which receptionist answers. "strict" (default) reads the turn, works out
+ * the step in code and hands the model one step's prompt and tools. "loose"
+ * gives the model the knowledge, the rules and every tool, and lets it run
+ * the conversation; the write guards are the same. See receptionist/loose.ts.
+ */
+export const RECEPTIONIST_MODE: "strict" | "loose" =
+  process.env.RECEPTIONIST_MODE === "loose" ? "loose" : "strict";
+
 export const OPENAI_API_KEY = process.env.OPENAI_API_KEY ?? "";
 /*
  * gpt-4o rather than the mini. On the same scripted call the mini read nine

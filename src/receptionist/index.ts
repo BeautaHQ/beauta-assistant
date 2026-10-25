@@ -2,7 +2,8 @@ import { resolveSpokenDate, resolveSpokenTime, resolveSpokenWindow } from "../sa
 import OpenAI from "openai";
 
 import { missingFields } from "../call/booking";
-import { OPENAI_API_KEY, OPENAI_MODEL } from "../config";
+import { OPENAI_API_KEY, OPENAI_MODEL, RECEPTIONIST_MODE } from "../config";
+import { streamReplyLoose } from "./loose";
 import { StreamingStringField } from "./jsonStream";
 import { startAnotherBooking, type CallSession } from "../call/session";
 import { readTurn, type FaqTopic, type Intent } from "./intent";
@@ -114,7 +115,7 @@ export interface Reply {
  * changing, handing over — and is capped so a model stuck calling one in a
  * circle cannot leave the caller listening to nothing.
  */
-export const streamReply = async (
+const streamReplyStrict = async (
   session: CallSession,
   history: Turn[],
   onToken: (token: string) => void,
@@ -400,3 +401,10 @@ export const streamReply = async (
     brokePromise: false,
   };
 };
+
+/**
+ * The receptionist the routes talk to. Strict by default; RECEPTIONIST_MODE=loose
+ * swaps in the one that runs the conversation itself (loose.ts). Same
+ * signature, same session, same tools and guards.
+ */
+export const streamReply = RECEPTIONIST_MODE === "loose" ? streamReplyLoose : streamReplyStrict;

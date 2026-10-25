@@ -134,7 +134,7 @@ If they give a card code, call check_gift_card and say the balance and the card'
  * here at all, so the model cannot read a blank as "no" — it sees that the
  * question has no answer on file and says so.
  */
-const salonInfo = (session: CallSession): string => {
+export const salonInfo = (session: CallSession): string => {
   const { salon } = session;
   const lines = [`name: ${salon.name}`, `timezone: ${salon.timezone}`];
   if (salon.phone) lines.push(`phone: ${salon.phone}`);
@@ -272,7 +272,7 @@ const step = (gap: string, session: CallSession): string => {
  * the line says which of those it is: not yet, unreachable, full, this time is
  * free, or here are the free times.
  */
-const diaryLine = (session: CallSession): string => {
+export const diaryLine = (session: CallSession): string => {
   const { booking, offered } = session;
   // Times on hand for this day, fetched for a question before the head count
   // was known, are still the answer to that question.
