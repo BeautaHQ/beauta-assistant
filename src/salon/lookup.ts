@@ -47,6 +47,13 @@ export interface Salon {
   localKnowledge: string | null;
   /** The owner's own instructions to the receptionist, verbatim. */
   aiRules: string | null;
+  /**
+   * The last day the salon takes bookings for, "YYYY-MM-DD" in its own clock,
+   * from its booking-window setting: so many days ahead, or a fixed date.
+   * Null when it has set no limit. Days after it are not full — they are not
+   * open yet, and the receptionist says so rather than offering the waitlist.
+   */
+  bookingUntil: string | null;
 }
 
 /** Every column a salon is read with, in one place for both lookups. */
@@ -62,6 +69,9 @@ const SALON_COLUMNS = {
   slug: true,
   localKnowledge: true,
   aiRules: true,
+  bookingWindowMode: true,
+  bookingWindowDays: true,
+  bookingWindowEndDate: true,
 } as const;
 
 type SalonRow = {
@@ -76,6 +86,21 @@ type SalonRow = {
   slug: string | null;
   localKnowledge: string | null;
   aiRules: string | null;
+  bookingWindowMode: string;
+  bookingWindowDays: number;
+  bookingWindowEndDate: Date | null;
+};
+
+/**
+ * The same rule the booking site applies to its calendar: a fixed end date,
+ * or today plus so many days. A plain date is named in UTC, like the special
+ * days, so the server's clock cannot shift it.
+ */
+const lastBookableDay = (row: SalonRow): string | null => {
+  if (row.bookingWindowMode === "FIXED_DATE") {
+    return row.bookingWindowEndDate ? row.bookingWindowEndDate.toISOString().slice(0, 10) : null;
+  }
+  return row.bookingWindowDays > 0 ? salonDatePlus(row.timezone, row.bookingWindowDays) : null;
 };
 
 const DAYS = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -182,6 +207,7 @@ const asSalon = async (row: SalonRow): Promise<Salon> => ({
     BOOKING_SITE_URL && row.slug ? `${BOOKING_SITE_URL}/booking/${row.slug}/gift-card` : null,
   localKnowledge: row.localKnowledge?.trim() || null,
   aiRules: row.aiRules?.trim() || null,
+  bookingUntil: lastBookableDay(row),
 });
 
 /**
@@ -283,6 +309,7 @@ export const salonById = async (organizationId: number): Promise<Salon> => {
     giftCardUrl: null,
     localKnowledge: null,
     aiRules: null,
+    bookingUntil: null,
   };
 };
 

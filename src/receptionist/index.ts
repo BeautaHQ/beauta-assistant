@@ -17,18 +17,6 @@ export type { Step } from "./steps";
 const client = new OpenAI({ apiKey: OPENAI_API_KEY });
 
 /**
- * What chat says instead of changing a booking.
- *
- * Written here rather than left to the model: the rule is about what this
- * channel can prove, not about what sounds reasonable, so it should read the
- * same every time and never be talked around.
- */
-const chatCannotManage = (session: CallSession) =>
-  `Sorry, I can't change bookings over chat. Please use the link in your confirmation email${
-    session.salon.phone ? ` or call us on ${session.salon.phone}` : " or call the salon"
-  }.`;
-
-/**
  * What is said to abuse, and how many times before the call ends.
  *
  * Fixed in code for the same reason as the line above: a turn like this is
@@ -195,7 +183,12 @@ const streamReplyStrict = async (
   }
   session.intentMs = Date.now() - started;
 
-  const intent = enforce(read.intent, session);
+  let intent = enforce(read.intent, session);
+  // A phone number typed in answer to "which number was it booked under?" is
+  // still about the existing booking, whatever the reader made of it.
+  if (session.lastIntent === "MANAGE" && intent === "OTHER" && typeof lastSaid === "string" && /\d{8,}/.test(lastSaid.replace(/[\s()+-]/g, ""))) {
+    intent = "MANAGE";
+  }
   const stepFor =
     intent === "BOOK" || (intent === "CONFIRM" && !session.managing)
       ? currentStep(session, intent)
@@ -216,16 +209,6 @@ const streamReplyStrict = async (
   if (intent === "BOOK" && step) {
     const key = `${step}|${JSON.stringify(session.booking)}`;
     session.stuck = session.stuck.key === key ? { key, turns: session.stuck.turns + 1 } : { key, turns: 1 };
-  }
-
-  /*
-   * A chat turn about changing a booking does not get to improvise. Chat
-   * cannot prove whose booking it is, so the answer is fixed and does not come
-   * from the model at all — and since the intent is known before the reply
-   * is written, the reply is never written.
-   */
-  if (session.channel === "CHAT" && intent === "MANAGE") {
-    return { say: chatCannotManage(session), intent, step, topic, endCall: false, brokePromise: false };
   }
 
   if (intent === "UNSUPPORTED") {

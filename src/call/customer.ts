@@ -77,6 +77,9 @@ export const adoptCustomer = (session: CallSession, customer: KnownCustomer | nu
   if (!customer) return;
   session.customer = customer;
   session.booking.phone = customer.phone;
+  // A number proved by an OTP sign-in is as good as caller ID: it is what lets
+  // a chat find and change this customer's own bookings, and nobody else's.
+  if (session.channel === "CHAT" && customer.how === "signed-in") session.phone = customer.phone;
   if (customer.firstName) session.booking.firstName = customer.firstName;
   if (customer.lastName) session.booking.lastName = customer.lastName;
   if (customer.email && !session.booking.email) session.booking.email = customer.email;

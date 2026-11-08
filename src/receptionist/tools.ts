@@ -14,6 +14,7 @@ import { prisma } from "../clients/prisma";
 import { offerable } from "../salon/slots";
 import type { CallSession } from "../call/session";
 import type { FaqTopic, Intent } from "./intent";
+import { notOpenYet } from "./prompt";
 import type { Step } from "./steps";
 
 /**
@@ -89,11 +90,11 @@ export const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     function: {
       name: "find_booking",
       description:
-        "Find the caller's existing booking so it can be moved or cancelled. Ask them to say their phone number and which day the appointment is on — not the exact time. Phone calls only.",
+        "Find the customer's existing booking so it can be moved or cancelled. Ask for the phone number the booking was made with and which day the appointment is on — not the exact time. On a signed-in chat their number is already known: ask only the day.",
       parameters: {
         type: "object",
         properties: {
-          phone: { type: "string", description: "The number the caller said out loud" },
+          phone: { type: "string", description: "The number as they said or typed it; on a signed-in chat, the number from the briefing" },
           date: { type: "string", description: "YYYY-MM-DD the appointment is on" },
         },
         required: ["phone", "date"],
@@ -167,19 +168,46 @@ const notReadBackYet = (session: CallSession, verb: string): string | null => {
 };
 
 /**
- * Changing an existing booking happens on the phone or not at all.
+ * Which number an existing booking is looked up under.
  *
- * A call carries caller ID, which is the only evidence here that the person
- * asking is the person who booked. A chat window carries nothing: whoever
- * types a number would be treated as its owner, and cancelling a stranger's
- * appointment would take one lucky guess at a time. So chat is told where to
- * go instead, which is a real answer rather than a refusal.
+ * A call carries caller ID, and the number they read out has to be it. A
+ * signed-in chat has the number its OTP proved. An anonymous chat has only
+ * what they type: the number the booking was made with, together with the
+ * day, is taken as enough to identify it — a deliberate trade of proof for
+ * convenience, since the alternative was sending them away to sign in.
  */
-const onlyOnACall = (session: CallSession, what: string): string | null => {
-  if (session.channel === "PHONE") return null;
+const numberToSearch = (session: CallSession, typed: unknown): string | { refused: string } => {
+  if (session.channel === "PHONE") {
+    // The number they read out must be the one they ring from; the query
+    // uses caller ID, so a misheard digit cannot widen the search.
+    return sameNumber(String(typed ?? ""), session.phone)
+      ? session.phone
+      : {
+          refused: refuse(
+            "phone_mismatch",
+            "That is not the number this call is coming from. Say you can only change a booking from the number it was made on, and offer to take a message.",
+          ),
+        };
+  }
+  if (session.customer?.how === "signed-in") return session.phone;
+  const cleaned = String(typed ?? "").replace(/[\s()-]/g, "");
+  return cleaned.replace(/\D/g, "").length >= 8
+    ? cleaned
+    : { refused: refuse("bad_phone", "That is not a full phone number. Ask for the number the booking was made with.") };
+};
+
+/**
+ * A day the salon has not opened for booking yet.
+ *
+ * The booking site's calendar simply does not show such days; the diary
+ * endpoint itself does not know the rule, so it is applied here before
+ * anything is checked, booked, moved or waitlisted that far out.
+ */
+const beyondWindow = (session: CallSession, date: unknown): string | null => {
+  if (typeof date !== "string" || !notOpenYet(session, date)) return null;
   return refuse(
-    "chat_cannot_manage_bookings",
-    `Bookings can only be changed over the phone, so you cannot ${what} here. Tell them to ring the salon, or to use the link in their confirmation email, and offer to help with anything else.`,
+    "not_open_yet",
+    `${date} is not open for booking yet: the salon only takes bookings up to ${session.salon.bookingUntil}. Say so plainly — it is not full, and there is no waitlist for it — and offer a day up to that date or to check back nearer the time.`,
   );
 };
 
@@ -328,6 +356,8 @@ const dispatch = async (
   try {
     switch (name) {
       case "check_availability": {
+        const closedDay = beyondWindow(session, args.date);
+        if (closedDay) return closedDay;
         // An empty catalogue means the price list never loaded, not that the
         // salon sells nothing — say which, so the reply is not a shrug.
         if (session.catalogue && session.catalogue.serviceIds.size === 0) {
@@ -401,6 +431,8 @@ const dispatch = async (
       }
 
       case "create_booking": {
+        const tooFarOut = beyondWindow(session, session.booking.date);
+        if (tooFarOut) return tooFarOut;
         if (session.bookingPublicId) {
           return refuse(
             "already_booked",
@@ -596,6 +628,8 @@ const dispatch = async (
       }
 
       case "join_waitlist": {
+        const notYet = beyondWindow(session, args.date);
+        if (notYet) return notYet;
         // Everything comes from what is taken down, not from the model's copy.
         const held = session.booking;
         const firstName = held.firstName?.trim() || args.firstName;
@@ -702,28 +736,12 @@ const dispatch = async (
       }
 
       case "find_booking": {
-        const barred = onlyOnACall(session, "find an existing booking");
-        if (barred) return barred;
-
-        /*
-         * Two locks, and neither is the model's to open.
-         *
-         * The number they read out has to be the number they are calling from,
-         * which is the part that proves who they are; then the day and time
-         * have to match a real booking, which is the part that proves they know
-         * which one. The query uses caller ID, never the spoken number, so a
-         * model that mishears cannot widen the search to someone else.
-         */
-        if (!sameNumber(args.phone, session.phone)) {
-          return refuse(
-            "phone_mismatch",
-            "That is not the number this call is coming from. Say you can only change a booking from the number it was made on, and offer to take a message.",
-          );
-        }
+        const phone = numberToSearch(session, args.phone);
+        if (typeof phone !== "string") return phone.refused;
 
         const found = await findBookings({
           organizationId: session.salon.organizationId,
-          phone: session.phone,
+          phone,
           date: args.date,
         });
 
@@ -756,8 +774,6 @@ const dispatch = async (
       }
 
       case "cancel_booking": {
-        const barred = onlyOnACall(session, "cancel a booking");
-        if (barred) return barred;
         if (!session.managing) {
           return refuse("nothing_found", "Find the booking first with find_booking.");
         }
@@ -775,9 +791,6 @@ const dispatch = async (
       }
 
       case "reschedule_booking": {
-        const barred = onlyOnACall(session, "move a booking");
-        if (barred) return barred;
-
         const moving = session.managing;
         if (!moving) {
           return refuse("nothing_found", "Find the booking first with find_booking.");
@@ -791,6 +804,9 @@ const dispatch = async (
          * has to be free for exactly that much work. Asked here rather than
          * trusted, because the times offered may be minutes old.
          */
+        const notOpen = beyondWindow(session, args.date);
+        if (notOpen) return notOpen;
+
         const free = await isSlotFree({
           organizationId: session.salon.organizationId,
           serviceId: moving.serviceId!,

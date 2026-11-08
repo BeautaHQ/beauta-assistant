@@ -3,6 +3,7 @@ import { mergeBooking, missingFields, type BookingState, type PartyMember } from
 import type { CallSession } from "../call/session";
 import { nameKey, type Catalogue } from "../salon/catalogue";
 import type { Filled, Intent } from "./intent";
+import { notOpenYet } from "./prompt";
 
 /**
  * The steps of a booking, in the order they are asked.
@@ -192,7 +193,8 @@ const partySlots = async (session: CallSession, date: string): Promise<string[]>
 
 /** Up to three of the next seven days after a full one when the whole party has free times. */
 const nextFreeDays = async (session: CallSession, after: string) => {
-  const days = Array.from({ length: 7 }, (_, index) => addDays(after, index + 1));
+  // Only days the salon has opened for booking are offered.
+  const days = Array.from({ length: 7 }, (_, index) => addDays(after, index + 1)).filter((date) => !notOpenYet(session, date));
   const results = await Promise.all(days.map((date) => partySlots(session, date).catch(() => [] as string[])));
   return days
     .map((date, index) => ({ date, slots: results[index]! }))
@@ -204,6 +206,14 @@ const readDiary = async (session: CallSession) => {
   const booking = session.booking;
   // A service and a day are enough to look. One person unless they said more.
   if (!booking.serviceId || !booking.date) return;
+
+  // A day the salon has not opened yet is not looked up: the briefing says
+  // it is not open, which is a different answer from "full".
+  if (notOpenYet(session, booking.date)) {
+    session.offered = null;
+    session.nextFree = null;
+    return;
+  }
 
   const key = offerKey(booking);
   const fresh = session.offered?.key !== key;
@@ -319,12 +329,30 @@ export const absorb = async (
    * customer saying it again was read as an extra on itself — then dropped
    * with "not offered", about the very service they had booked.
    */
+  /*
+   * The others are resolved first, so a name the model put in BOTH places —
+   * "kid nails" as an extra on the first person and as the second person's
+   * service — is taken once, as the second person's. It used to be filtered
+   * only against the people already on file, so a party named in one breath
+   * ("deluxe gel and kid nails") came out as one booking with the child's
+   * service bolted on as an extra, plus the child's own booking.
+   */
+  const othersNow = filled.others.length > 0 ? resolveOthers(session, filled.others) : null;
+  const partyServiceIds = new Set<number>(
+    [said.serviceId ?? session.booking.serviceId, ...(othersNow ?? session.booking.others).map((person) => person.serviceId)]
+      .filter((id): id is number => typeof id === "number"),
+  );
   const partyServices = new Set(
-    [session.booking.serviceName, ...session.booking.others.map((person) => person.serviceName), said.serviceName]
+    [session.booking.serviceName, ...(othersNow ?? session.booking.others).map((person) => person.serviceName), said.serviceName]
       .filter((name): name is string => Boolean(name))
       .map(nameKey),
   );
-  const notAService = (name: string) => !partyServices.has(nameKey(name));
+  const notAService = (name: string) => {
+    if (partyServices.has(nameKey(name))) return false;
+    // By the price list too: "kid nails" and KID POLISH are the same thing.
+    const asService = resolveService(catalogue, { serviceName: name, serviceId: null } as Filled);
+    return asService === null || !partyServiceIds.has(asService);
+  };
   const readAsExtra = settled && !filled.changeService && alsoAnExtra && filled.serviceName && notAService(filled.serviceName);
   // By name only: the ids sit beside the names by position, which filtering would shift.
   const extrasSaid = { ...filled, addonNames: filled.addonNames.filter(notAService), addonIds: [] };
@@ -373,8 +401,8 @@ export const absorb = async (
   const settledParty = filled.serviceName !== null || filled.others.length > 0;
   session.unclearParty = filled.unclearParty?.trim() || (settledParty ? null : session.unclearParty);
   // The others are restated whole when they are mentioned, so they replace.
-  if (filled.others.length > 0) {
-    session.booking.others = resolveOthers(session, filled.others);
+  if (othersNow) {
+    session.booking.others = othersNow;
     // "Two of us" said beside a different service for the second person counts them twice.
     const total = (session.booking.quantity ?? 1);
     if (session.booking.others.length > 0 && total > 1 && total === 1 + session.booking.others.length) session.booking.quantity = 1;

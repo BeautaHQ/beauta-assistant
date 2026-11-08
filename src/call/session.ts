@@ -38,7 +38,11 @@ export interface CallSession {
   callSid: string | null;
   /** Worked out from the number dialled, once, when the call connects. */
   salon: Salon;
-  /** Caller ID from Twilio. Never asked for, never taken from the model. */
+  /**
+   * The customer's proven number: caller ID on a call, the OTP-verified
+   * sign-in on chat. Empty on an anonymous chat. Never asked for, never
+   * taken from the model.
+   */
   phone: string;
   toNumber: string | null;
   forwardedFrom: string | null;

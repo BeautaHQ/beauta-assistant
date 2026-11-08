@@ -46,6 +46,7 @@ export const conversationRelayRouter = (app: FastifyInstance) => {
       giftCardUrl: null,
       localKnowledge: null,
       aiRules: null,
+      bookingUntil: null,
     });
     /*
      * Ours, minted the moment the socket opens. Twilio's call id arrives a beat

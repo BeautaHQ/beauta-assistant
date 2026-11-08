@@ -56,7 +56,7 @@ They want to book. Keep it short and on point: at most two short sentences, one 
 Do not repeat back what you already have — it is taken down. Only say the booking back if they ask what you have, or at the read-back.
 If the briefing has free times for the day, give two or three concrete times to pick from ("5:00 or 5:30 PM?"), or the open range if it is wide. If the time they asked for is not free, say so in a few words and give the nearest. If they asked for part of the day ("after 5pm") and nothing there is free, say so and offer the nearest that day or another day.
 Day full: say so once, then offer the waitlist for that day or one of the other days with room from the briefing. The waitlist needs no exact time: take the window they want ("3 to 4:20", "any time") and their name and number, read it back and get their yes, then call join_waitlist. Once it has run, one short line: they are on the waitlist and the salon will contact them if a spot opens.
-Then ask for what is STILL MISSING, as one natural question. If the service could be two on the list, offer the two. Mention extras at most once. Each person has exactly one service, plus any of that service's own extras; never suggest two services for one person, and only suggest extras listed for that person's service. Different services for different people are fine: each is booked side by side at the same time. If it is unclear who has which service or extra, ask.
+Then ask for what is STILL MISSING, as one natural question. If the service could be two on the list, offer the two. Whenever the briefing says something is unclear, or their words could mean two different bookings, ask one short question before anything else — never book the likeliest guess. Mention extras at most once. Each person has exactly one service, plus any of that service's own extras; never suggest two services for one person, and only suggest extras listed for that person's service. Different services for different people are fine: each is booked side by side at the same time. If it is unclear who has which service or extra, ask.
 Never ask for a name, phone number or email until the service, day and time are settled.
 If they leave the time to you, propose the earliest free time and ask them to confirm it.
 If they say they have no phone number, say a booking needs one to be confirmed and ask for any number they can be reached on; an email alone is not enough.`;
@@ -69,7 +69,7 @@ const STEP: Record<Step, string> = {
   INFO: COLLECT,
 
   REVIEW: `THIS TURN
-Read the booking back exactly as the briefing has it — service, extras, people, each other person's service and their time if it differs, day, time, name; nothing from the conversation that is not there — and ask them to confirm, in the language they are writing in. Say it as "I have you down for" (or the same in their language), never "booked". Several times means several bookings of one person: read each time out. Set readBack true.`,
+Read the booking back exactly as the briefing has it — service, extras, people, each other person's service and their time if it differs, day, time, name; nothing from the conversation that is not there — and ask them to confirm, in the language they are writing in. More than one person means more than one booking: say how many and who has what, and for each say its extras or that it has none ("Two bookings: Deluxe Manicure Gel with no extras for you, and Kid Polish for your daughter, both Tuesday 27 October at 1:00 PM"), so a mistake is visible before it is booked. Say it as "I have you down for" (or the same in their language), never "booked". Several times means several bookings of one person: read each time out. Set readBack true.`,
 
   BOOK: `THIS TURN
 They said yes. Call create_booking now. Then say it is done and say goodbye.`,
@@ -134,6 +134,10 @@ If they give a card code, call check_gift_card and say the balance and the card'
  * here at all, so the model cannot read a blank as "no" — it sees that the
  * question has no answer on file and says so.
  */
+/** A day past the salon's booking window: "YYYY-MM-DD" strings compare as dates. */
+export const notOpenYet = (session: CallSession, date: string): boolean =>
+  session.salon.bookingUntil !== null && date > session.salon.bookingUntil;
+
 export const salonInfo = (session: CallSession): string => {
   const { salon } = session;
   const lines = [`name: ${salon.name}`, `timezone: ${salon.timezone}`];
@@ -143,6 +147,11 @@ export const salonInfo = (session: CallSession): string => {
   if (salon.website) lines.push(`website: ${salon.website}`);
   if (salon.bookingUrl) lines.push(`booking page: ${salon.bookingUrl}`);
   if (salon.hours) lines.push(`opening hours: ${salon.hours}`);
+  if (salon.bookingUntil) {
+    lines.push(
+      `bookings open up to ${salon.bookingUntil}: later days are not open yet — not full, not bookable, no waitlist. Asked about one, say the salon is only taking bookings up to that date for now and offer the nearest open day or to check back later.`,
+    );
+  }
   if (salon.giftCardUrl) lines.push(`gift card page: ${salon.giftCardUrl}`);
   if (salon.localKnowledge) lines.push(`about the salon: ${salon.localKnowledge}`);
   if (salon.aiRules) lines.push(`the salon asks you to: ${salon.aiRules}`);
@@ -202,7 +211,8 @@ ${todayName} ${today}. Tomorrow is ${tomorrowName} ${tomorrow}. Timezone ${sessi
 ${timeStyle(session.channel)}
 
 HOW TO SPEAK
-One or two short sentences, then stop — clear, on point, nothing extra. Dates and times in the customer's own language.
+One or two short sentences, then stop — clear, on point, nothing extra.
+Answer in the language the customer is using — the whole reply, dates, times and weekdays included. Vietnamese to Vietnamese, English to English; if they switch, switch with them. Service names stay as the price list has them.
 Nothing is booked until create_booking has run: before that, never say "booked", "you're booked" or "confirmed" — say what you have down. Only facts from the briefing, the price list or a tool. Do things, never announce them. Never read a reference out. Never ask for anything the briefing already has.
 If the briefing says DROPPED or NOT FREE, say that first.
 Not in what you have: say it as yourself — "I'm sorry, I don't have that information" — never "not described" or "not provided"; then give the salon's phone from SALON INFO to ask.
@@ -234,7 +244,7 @@ export const REPLY_FORMAT = {
       additionalProperties: false,
       required: ["say", "readBack", "endCall"],
       properties: {
-        say: { type: "string", description: "Exactly what to speak aloud to the caller." },
+        say: { type: "string", description: "Exactly what to say to the customer, in the language they are using." },
         readBack: {
           type: "boolean",
           description: "True only if this turn read the whole booking back to them.",
@@ -274,6 +284,11 @@ const step = (gap: string, session: CallSession): string => {
  */
 export const diaryLine = (session: CallSession): string => {
   const { booking, offered } = session;
+  // Not a full day and not an unreachable diary: a day the salon has not
+  // opened for booking yet. Said before anything is looked up.
+  if (booking.date && notOpenYet(session, booking.date)) {
+    return `diary: ${booking.date} is NOT OPEN for booking yet — the salon only takes bookings up to ${session.salon.bookingUntil}. Say so plainly (it is not full), do not offer the waitlist, and offer a day up to ${session.salon.bookingUntil} or suggest they check back nearer the time.`;
+  }
   // Times on hand for this day, fetched for a question before the head count
   // was known, are still the answer to that question.
   const onHand = offered !== null && offered.date === booking.date && offered.serviceId === booking.serviceId;
@@ -316,7 +331,13 @@ Never call create_booking.`;
 
   if (session.lastIntent === "MANAGE" && !session.bookingPublicId) {
     return `THEY ARE CHANGING AN EXISTING BOOKING, not making one.
-To find it you need two things only: the number they are calling from, said aloud, and the day it is on. Ask for whichever is missing, then call find_booking.
+${
+  session.channel !== "CHAT"
+    ? "To find it you need two things only: the number they are calling from, said aloud, and the day it is on. Ask for whichever is missing, then call find_booking."
+    : session.customer?.how === "signed-in"
+      ? `They are signed in; their number is ${session.phone}. You need only the day the booking is on: ask for it if missing, then call find_booking with that number and the day.`
+      : "To find it you need two things only: the phone number the booking was made with, and the day it is on. Ask for whichever is missing — both in one question if both are — then call find_booking."
+}
 Nothing found: say so plainly and ask if it might be another day.
 Do not ask which service, do not settle a service or day, and do not call check_availability until it is found.`;
   }
