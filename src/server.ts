@@ -20,6 +20,7 @@ import { conversationRouter } from "./routes/ConversationRoute";
 import { enquiryRouter } from "./routes/EnquiryRoute";
 import { handoffRouter } from "./routes/HandoffRoute";
 import { ownerAssistantRouter } from "./routes/OwnerAssistantRoute";
+import { pendingBookingReleaseJob } from "./jobs/releasePendingBookings";
 
 /**
  * Beauta's phone line.
@@ -104,6 +105,9 @@ export const buildServer = () => {
   app.register(async (instance) => enquiryRouter(instance), {
     prefix: "/api/v1/enquiries",
   });
+
+  // Cron jobs live in this process; see src/jobs.
+  app.register(pendingBookingReleaseJob);
 
   app.register(async (instance) => ownerAssistantRouter(instance), {
     prefix: "/api/v1/owner-assistant",

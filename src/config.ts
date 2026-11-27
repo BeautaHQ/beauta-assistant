@@ -96,6 +96,9 @@ export const handoffUrl = () => `${PUBLIC_URL}/handoff`;
  */
 export const BOOKING_SITE_URL = (process.env.BOOKING_SITE_URL || "https://booking.beauta.co").replace(/\/$/, "");
 
+/** Shared secret for beauta-api's /internal routes (INTERNAL_API_KEY over there). */
+export const BEAUTA_API_INTERNAL_KEY = process.env.BEAUTA_API_INTERNAL_KEY ?? "";
+
 export const BEAUTA_API_URL = (
   process.env.BEAUTA_API_URL ?? "http://localhost:3001"
 ).replace(/\/$/, "");

@@ -1,4 +1,4 @@
-import { BEAUTA_API_URL } from "../config";
+import { BEAUTA_API_URL, BEAUTA_API_INTERNAL_KEY } from "../config";
 
 /**
  * The salon's real data, over the same public endpoints the booking website
@@ -173,6 +173,22 @@ export const createBooking = (input: {
         reminderEnabled: true,
         bookingPaymentType: "IN_PERSON",
       }),
+    },
+  );
+
+/**
+ * Asks beauta-api to release booking holds (PENDING, awaiting a Stripe
+ * payment) older than the given minutes. The API expires the Stripe session
+ * first so nobody gets charged for a slot they have lost.
+ */
+export const releasePendingBookingHolds = (olderThanMinutes: number) =>
+  call<{ found: number; released: number; paidMeanwhile: number }>(
+    "/api/v1/internal/bookings/release-pending-holds",
+    {
+      method: "POST",
+      headers: { "x-internal-key": BEAUTA_API_INTERNAL_KEY },
+      body: JSON.stringify({ olderThanMinutes }),
+      timeoutMs: 30_000,
     },
   );
 
