@@ -20,7 +20,8 @@ import { conversationRouter } from "./routes/ConversationRoute";
 import { enquiryRouter } from "./routes/EnquiryRoute";
 import { handoffRouter } from "./routes/HandoffRoute";
 import { ownerAssistantRouter } from "./routes/OwnerAssistantRoute";
-import { pendingBookingReleaseJob } from "./jobs/releasePendingBookings";
+import { scheduledJobs } from "./jobs";
+import { internalExportRouter } from "./routes/InternalExportRoute";
 
 /**
  * Beauta's phone line.
@@ -106,8 +107,10 @@ export const buildServer = () => {
     prefix: "/api/v1/enquiries",
   });
 
-  // Cron jobs live in this process; see src/jobs.
-  app.register(pendingBookingReleaseJob);
+  // Calls from Beauta's own services, behind the shared x-internal-key.
+  app.register(async (instance) => internalExportRouter(instance), {
+    prefix: "/internal",
+  });
 
   app.register(async (instance) => ownerAssistantRouter(instance), {
     prefix: "/api/v1/owner-assistant",
@@ -138,6 +141,9 @@ const assertConfigured = () => {
 if (require.main === module) {
   assertConfigured();
   const app = buildServer();
+  // Scheduled jobs (reminders, booking completion, holds, Twilio usage) run
+  // only in the real process, never in an app built for a test.
+  app.register(scheduledJobs);
   app
     .listen({ port: PORT, host: "0.0.0.0" })
     .then(() =>

@@ -24,6 +24,7 @@ EXPOSE 3003
 
 # No migrate step: beauta-api owns the schema and every migration. Bookings go
 # through its HTTP API so a phone booking obeys the same conflict checks and
-# confirmation emails as any other; the only table written here is
-# `conversation`.
+# confirmation emails as any other. The scheduled jobs moved here from Lambda
+# (src/jobs) write the tables they always wrote: reminders, completion,
+# loyalty, commission, sms_usage and export_job.
 CMD ["node", "dist/server.js"]

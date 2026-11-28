@@ -47,6 +47,10 @@ const call = async <T>(
       // that announces JSON and then sends nothing, which is what a PATCH with
       // no body looks like.
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      // Marks this as one of Beauta's own services. The public booking and
+      // waitlist routes ask a browser for a captcha; a phone caller has none
+      // to give, so the receptionist is let through on this instead.
+      ...(BEAUTA_API_INTERNAL_KEY ? { "x-internal-key": BEAUTA_API_INTERNAL_KEY } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -186,7 +190,6 @@ export const releasePendingBookingHolds = (olderThanMinutes: number) =>
     "/api/v1/internal/bookings/release-pending-holds",
     {
       method: "POST",
-      headers: { "x-internal-key": BEAUTA_API_INTERNAL_KEY },
       body: JSON.stringify({ olderThanMinutes }),
       timeoutMs: 30_000,
     },
