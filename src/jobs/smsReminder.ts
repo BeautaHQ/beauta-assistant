@@ -1,3 +1,4 @@
+import type { FastifyBaseLogger } from "fastify";
 import twilio from "twilio";
 
 import { pg } from "../clients/pg";
@@ -28,7 +29,7 @@ type ReminderRow = {
   organization_name: string | null;
 };
 
-export const sendSmsReminders = async () => {
+export const sendSmsReminders = async (log: FastifyBaseLogger) => {
   const fromPhone = process.env.TWILIO_PHONE_NUMBER;
   if (!fromPhone) throw new Error("TWILIO_PHONE_NUMBER is not set");
   const client = smsClient();
@@ -77,6 +78,16 @@ export const sendSmsReminders = async () => {
       sent++;
     } catch (err) {
       failed++;
+      log.error(
+        {
+          event: "sms_reminder_failed",
+          bookingId: booking.id,
+          organizationId: booking.organization_id,
+          twilioCode: (err as { code?: unknown }).code,
+          errorMessage: err instanceof Error ? err.message : String(err),
+        },
+        "sms reminder failed",
+      );
       try {
         await pg.query(
           `
