@@ -13,6 +13,10 @@ COPY package*.json ./
 COPY prisma ./prisma
 
 # install deps
+# onnxruntime-node (the CLIP model runtime for portfolio search) tries to
+# download its CUDA/GPU binaries on Linux x64, and that download 404s. Fargate
+# has no GPU; the CPU binaries ship inside the package, so skip the GPU ones.
+ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip
 RUN npm ci
 
 # copy source
