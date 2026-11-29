@@ -22,6 +22,7 @@ import { handoffRouter } from "./routes/HandoffRoute";
 import { ownerAssistantRouter } from "./routes/OwnerAssistantRoute";
 import { scheduledJobs } from "./jobs";
 import { internalExportRouter } from "./routes/InternalExportRoute";
+import { portfolioSearchRouter, warmUpClip } from "./portfolio-search";
 
 /**
  * Beauta's phone line.
@@ -111,6 +112,9 @@ export const buildServer = () => {
   app.register(async (instance) => internalExportRouter(instance), {
     prefix: "/internal",
   });
+  app.register(async (instance) => portfolioSearchRouter(instance), {
+    prefix: "/internal/portfolio-search",
+  });
 
   app.register(async (instance) => ownerAssistantRouter(instance), {
     prefix: "/api/v1/owner-assistant",
@@ -146,12 +150,22 @@ if (require.main === module) {
   app.register(scheduledJobs);
   app
     .listen({ port: PORT, host: "0.0.0.0" })
-    .then(() =>
+    .then(() => {
       app.log.info(
         { event: "voice_started", port: PORT, PUBLIC_URL },
         `Swagger on ${PUBLIC_URL || `http://localhost:${PORT}`}/api-docs`,
-      ),
-    )
+      );
+      // Portfolio search needs the CLIP text model; fetch it now, in the
+      // background, not on the first customer's search.
+      warmUpClip()
+        .then(() => app.log.info({ event: "portfolio_clip_ready" }, "portfolio search model loaded"))
+        .catch((error) =>
+          app.log.error(
+            { event: "portfolio_clip_warmup_failed", errorMessage: error instanceof Error ? error.message : String(error) },
+            "portfolio search model failed to load",
+          ),
+        );
+    })
     .catch((error) => {
       app.log.error(error);
       process.exit(1);

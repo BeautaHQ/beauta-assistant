@@ -24,6 +24,7 @@
     "@fastify/swagger": "9.6.1",
     "@fastify/swagger-ui": "5.2.3",
     "@fastify/websocket": "11.0.2",
+    "@huggingface/transformers": "3.5.1",
     "@prisma/client": "6.19.3",
     "@sinclair/typebox": "0.34.41",
     "exceljs": "4.4.0",
